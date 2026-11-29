@@ -1,0 +1,50 @@
+name: "IaC Security Scan dengan Checkov"
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths: ["terraform/**", "kubernetes/**", "dockerfile/**"]
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+jobs:
+  checkov-scan:
+    name: "Checkov Security Scan"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: "Run Checkov - Terraform"
+        id: checkov-terraform
+        uses: bridgecrewio/checkov-action@master
+        with:
+          directory: terraform/
+          framework: terraform
+          output_format: cli,sarif
+          output_file_path: console,checkov-terraform.sarif
+          soft_fail: false
+        continue-on-error: true
+      - name: "Run Checkov - Kubernetes"
+        uses: bridgecrewio/checkov-action@master
+        with:
+          directory: kubernetes/
+          framework: kubernetes
+          soft_fail: true
+      - name: "Run Checkov - Dockerfile"
+        uses: bridgecrewio/checkov-action@master
+        with:
+          directory: dockerfile/
+          framework: dockerfile
+          soft_fail: true
+      - name: "Upload SARIF"
+        uses: github/codeql-action/upload-sarif@v4
+        if: always() && hashFiles('checkov-terraform.sarif') != ''
+        with:
+          sarif_file: checkov-terraform.sarif
+          category: checkov-terraform
+      - name: "Block pipeline jika ada pelanggaran"
+        if: steps.checkov-terraform.outcome == 'failure'
+        run: |
+          echo "Checkov menemukan pelanggaran pada Terraform!"
+          exit 1
